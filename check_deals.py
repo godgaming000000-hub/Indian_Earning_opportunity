@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import hashlib
 import html
 import json
@@ -9,7 +10,9 @@ import xml.etree.ElementTree as ET
 
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "").strip()
 SEEN_FILE = "seen.json"
+DEALS_FILE = "deals.json"
 MAX_SEEN = 500
+MAX_DEALS = 100
 
 FEEDS = [
     {
@@ -39,7 +42,6 @@ FEEDS = [
     },
 ]
 
-# Keywords for real voucher, survey, beta-test, and reward opportunities
 POSITIVE_KEYWORDS = [
     "amazon voucher",
     "amazon pay",
@@ -65,7 +67,6 @@ POSITIVE_KEYWORDS = [
     "payment proof",
 ]
 
-# Extra keywords allowed on r/beermoneyindia (already India-focused)
 BEERMONEY_EXTRA = [
     "app",
     "website",
@@ -79,7 +80,6 @@ BEERMONEY_EXTRA = [
     "legit",
 ]
 
-# Scam / spam red flags to automatically ignore
 BLOCKLIST = [
     "deposit",
     "recharge",
@@ -100,20 +100,20 @@ BLOCKLIST = [
 ]
 
 
-def load_seen():
-    if not os.path.exists(SEEN_FILE):
+def load_json_list(path):
+    if not os.path.exists(path):
         return [], True
     try:
-        with open(SEEN_FILE, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
             return data if isinstance(data, list) else [], False
     except Exception:
         return [], False
 
 
-def save_seen(seen_ids):
-    with open(SEEN_FILE, "w", encoding="utf-8") as f:
-        json.dump(seen_ids[-MAX_SEEN:], f, indent=2)
+def save_json_list(path, items, limit):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(items[:limit], f, indent=2, ensure_ascii=False)
 
 
 def clean_text(raw):
@@ -122,6 +122,15 @@ def clean_text(raw):
     text = html.unescape(raw)
     text = re.sub(r"<[^>]+>", " ", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def detect_category(title, summary):
+    text = f"{title} {summary}".lower()
+    if any(k in text for k in ["voucher", "gift card", "amazon pay", "flipkart"]):
+        return "Voucher"
+    if any(k in text for k in ["survey", "viewpoints", "opinion", "beta", "testing", "panel", "study"]):
+        return "Survey / Beta"
+    return "Cashback / App"
 
 
 def fetch_feed(url):
@@ -141,7 +150,6 @@ def parse_entries(xml_bytes):
     root = ET.fromstring(xml_bytes)
     atom_ns = "{http://www.w3.org/2005/Atom}"
 
-    # Atom feeds (Reddit, DesiDime)
     for entry in root.findall(f"{atom_ns}entry"):
         title = clean_text(entry.findtext(f"{atom_ns}title"))
         summary = clean_text(
@@ -158,7 +166,6 @@ def parse_entries(xml_bytes):
         if title and link:
             entries.append({"title": title, "summary": summary, "link": link})
 
-    # RSS 2.0 feeds (Google News, standard RSS)
     for item in root.findall(".//item"):
         title = clean_text(item.findtext("title"))
         summary = clean_text(item.findtext("description"))
@@ -182,7 +189,6 @@ def is_relevant(title, summary, strict):
 
 def send_ntfy(title, body, click_url=None, tags="bell"):
     if not NTFY_TOPIC:
-        print("NTFY_TOPIC secret is missing.")
         return
 
     safe_title = title.encode("ascii", "ignore").decode("ascii").strip()
@@ -211,8 +217,11 @@ def main():
     if not NTFY_TOPIC:
         raise SystemExit("Error: NTFY_TOPIC environment variable not set.")
 
-    seen_list, is_first_run = load_seen()
+    seen_list, is_first_run = load_json_list(SEEN_FILE)
+    deals_list, _ = load_json_list(DEALS_FILE)
     seen_set = set(seen_list)
+    existing_deal_ids = {d.get("id") for d in deals_list if isinstance(d, dict)}
+    now_iso = datetime.now(timezone.utc).isoformat()
     new_matches = []
 
     for feed in FEEDS:
@@ -226,34 +235,37 @@ def main():
 
         for item in items:
             uid = hashlib.sha256(item["link"].encode("utf-8")).hexdigest()[:16]
-            if uid in seen_set:
-                continue
-
-            seen_set.add(uid)
-            seen_list.append(uid)
+            already_seen = uid in seen_set
+            if not already_seen:
+                seen_set.add(uid)
+                seen_list.append(uid)
 
             if is_relevant(item["title"], item["summary"], feed["strict"]):
-                new_matches.append({**item, "source": feed["name"]})
+                deal_obj = {
+                    "id": uid,
+                    "title": item["title"],
+                    "summary": item["summary"][:220],
+                    "link": item["link"],
+                    "source": feed["name"],
+                    "category": detect_category(item["title"], item["summary"]),
+                    "found_at": now_iso,
+                }
+                if uid not in existing_deal_ids:
+                    deals_list.insert(0, deal_obj)
+                    existing_deal_ids.add(uid)
+                if not already_seen:
+                    new_matches.append(deal_obj)
 
-    if is_first_run:
-        send_ntfy(
-            "India Earning Alerts is Live!",
-            "Your automated monitor is connected. You will get alerts here whenever a new voucher, survey, or earning opportunity drops.",
-            tags="tada",
-        )
-        # Send up to 3 latest matches on the very first run so your phone isn't flooded
-        to_send = new_matches[:3]
-    else:
-        to_send = new_matches[:10]
+    to_send = new_matches[:3] if is_first_run else new_matches[:10]
 
     for match in to_send:
         snippet = match["summary"][:180]
-        body = f"[{match['source']}]\n{match['title']}"
+        body = f"[{match['category']} · {match['source']}]\n{match['title']}"
         if snippet and snippet.lower() not in match["title"].lower():
             body += f"\n\n{snippet}..."
         try:
             send_ntfy(
-                f"New Deal ({match['source']})",
+                f"{match['category']}: {match['source']}",
                 body,
                 click_url=match["link"],
                 tags="money_with_wings",
@@ -262,8 +274,10 @@ def main():
         except Exception as exc:
             print(f"Failed to notify for {match['link']}: {exc}")
 
-    save_seen(seen_list)
-    print(f"Done. Sent {len(to_send)} alert(s).")
+    with open(SEEN_FILE, "w", encoding="utf-8") as f:
+        json.dump(seen_list[-MAX_SEEN:], f, indent=2)
+    save_json_list(DEALS_FILE, deals_list, MAX_DEALS)
+    print(f"Done. Sent {len(to_send)} alert(s). Total saved deals: {len(deals_list[:MAX_DEALS])}.")
 
 
 if __name__ == "__main__":
