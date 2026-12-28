@@ -11,75 +11,105 @@ import xml.etree.ElementTree as ET
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "").strip()
 SEEN_FILE = "seen.json"
 DEALS_FILE = "deals.json"
-MAX_SEEN = 500
-MAX_DEALS = 100
+MAX_SEEN = 600
+MAX_DEALS = 120
 
 FEEDS = [
     {
         "name": "r/beermoneyindia",
         "url": "https://www.reddit.com/r/beermoneyindia/new/.rss",
-        "strict": False,
+        "min_score": 1,
     },
     {
-        "name": "r/IndiaDeals",
-        "url": "https://www.reddit.com/r/IndiaDeals/new/.rss",
-        "strict": True,
+        "name": "r/dealsforindia",
+        "url": "https://www.reddit.com/r/dealsforindia/new/.rss",
+        "min_score": 2,
+    },
+    {
+        "name": "r/Lootdealsforindia",
+        "url": "https://www.reddit.com/r/Lootdealsforindia/new/.rss",
+        "min_score": 1,
+    },
+    {
+        "name": "r/Frugal_Ind",
+        "url": "https://www.reddit.com/r/Frugal_Ind/new/.rss",
+        "min_score": 2,
+    },
+    {
+        "name": "r/CreditCardsIndia",
+        "url": "https://www.reddit.com/r/CreditCardsIndia/new/.rss",
+        "min_score": 3,
     },
     {
         "name": "DesiDime",
         "url": "https://www.desidime.com/posts.atom",
-        "strict": True,
+        "min_score": 2,
     },
     {
         "name": "Google News (Vouchers)",
         "url": "https://news.google.com/rss/search?q=%22amazon+voucher%22+OR+%22gift+card%22+app+India+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
-        "strict": True,
+        "min_score": 2,
     },
     {
-        "name": "Google News (Reward Apps)",
+        "name": "Google News (Surveys & Beta)",
         "url": "https://news.google.com/rss/search?q=%22survey+app%22+OR+%22rewards+app%22+OR+%22beta+test%22+India+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
-        "strict": True,
+        "min_score": 2,
+    },
+    {
+        "name": "Google News (UPI Cashback)",
+        "url": "https://news.google.com/rss/search?q=%22UPI+cashback%22+OR+%22Amazon+Pay+voucher%22+offer+India+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+        "min_score": 2,
     },
 ]
 
-POSITIVE_KEYWORDS = [
+# +2 points each: high-value voucher, survey, beta, and reward signals
+HIGH_VALUE_KEYWORDS = [
     "amazon voucher",
-    "amazon pay",
-    "gift card",
-    "gift voucher",
+    "amazon pay voucher",
+    "amazon gift card",
     "flipkart voucher",
     "free voucher",
+    "gift voucher",
+    "gift card",
     "viewpoints",
     "opinion rewards",
     "microsoft rewards",
-    "survey",
     "research study",
+    "paid study",
+    "paid survey",
     "user testing",
     "beta test",
+    "beta tester",
+    "upi cashback",
+    "flat cashback",
+    "freebie",
+    "loot",
     "earning app",
     "reward app",
     "rewards app",
-    "cashback",
-    "upi",
-    "loot",
-    "freebie",
-    "payout",
     "payment proof",
 ]
 
-BEERMONEY_EXTRA = [
-    "app",
-    "website",
-    "panel",
-    "task",
-    "testing",
+# +1 point each: supporting signals
+SUPPORTING_KEYWORDS = [
     "voucher",
+    "cashback",
+    "survey",
+    "rewards",
+    "panel",
+    "payout",
+    "coupon",
+    "cred",
+    "phonepe",
+    "gpay",
+    "paytm",
+    "super.money",
     "bonus",
+    "free",
     "referral",
-    "paying",
-    "legit",
 ]
 
+# Instant reject: scam apps, gambling, and buy/sell/complaint noise
 BLOCKLIST = [
     "deposit",
     "recharge",
@@ -97,6 +127,13 @@ BLOCKLIST = [
     "crypto mining",
     "doubler",
     "telegram task",
+    "scammed me",
+    "got scammed",
+    "chargeback",
+    "customer care",
+    "[wts]",
+    "[wtb]",
+    "selling my",
 ]
 
 
@@ -133,11 +170,27 @@ def detect_category(title, summary):
     return "Cashback / App"
 
 
+def score_item(title, summary):
+    combined = f"{title} {summary}".lower()
+    for bad in BLOCKLIST:
+        if bad in combined:
+            return -1
+
+    score = 0
+    for kw in HIGH_VALUE_KEYWORDS:
+        if kw in combined:
+            score += 2
+    for kw in SUPPORTING_KEYWORDS:
+        if kw in combined:
+            score += 1
+    return score
+
+
 def fetch_feed(url):
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "IndiaEarningAlertBot/1.0 (Personal RSS Reader)",
+            "User-Agent": "IndiaEarningAlertBot/2.0 (Personal RSS Reader)",
             "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
         },
     )
@@ -176,18 +229,7 @@ def parse_entries(xml_bytes):
     return entries
 
 
-def is_relevant(title, summary, strict):
-    combined = f"{title} {summary}".lower()
-
-    for bad in BLOCKLIST:
-        if bad in combined:
-            return False
-
-    keywords = POSITIVE_KEYWORDS if strict else POSITIVE_KEYWORDS + BEERMONEY_EXTRA
-    return any(kw in combined for kw in keywords)
-
-
-def send_ntfy(title, body, click_url=None, tags="bell"):
+def send_ntfy(title, body, click_url=None, tags="bell", priority="default"):
     if not NTFY_TOPIC:
         return
 
@@ -197,7 +239,7 @@ def send_ntfy(title, body, click_url=None, tags="bell"):
 
     headers = {
         "Title": safe_title[:120],
-        "Priority": "default",
+        "Priority": priority,
         "Tags": tags,
     }
     if click_url:
@@ -240,7 +282,8 @@ def main():
                 seen_set.add(uid)
                 seen_list.append(uid)
 
-            if is_relevant(item["title"], item["summary"], feed["strict"]):
+            score = score_item(item["title"], item["summary"])
+            if score >= feed["min_score"]:
                 deal_obj = {
                     "id": uid,
                     "title": item["title"],
@@ -248,6 +291,7 @@ def main():
                     "link": item["link"],
                     "source": feed["name"],
                     "category": detect_category(item["title"], item["summary"]),
+                    "score": score,
                     "found_at": now_iso,
                 }
                 if uid not in existing_deal_ids:
@@ -256,19 +300,23 @@ def main():
                 if not already_seen:
                     new_matches.append(deal_obj)
 
-    to_send = new_matches[:3] if is_first_run else new_matches[:10]
+    # Sort newest alerts so the highest-scoring deals notify first
+    new_matches.sort(key=lambda x: x["score"], reverse=True)
+    to_send = new_matches[:3] if is_first_run else new_matches[:8]
 
     for match in to_send:
+        is_hot = match["score"] >= 4
         snippet = match["summary"][:180]
         body = f"[{match['category']} · {match['source']}]\n{match['title']}"
         if snippet and snippet.lower() not in match["title"].lower():
             body += f"\n\n{snippet}..."
         try:
             send_ntfy(
-                f"{match['category']}: {match['source']}",
+                f"{'HOT ' if is_hot else ''}{match['category']}: {match['source']}",
                 body,
                 click_url=match["link"],
-                tags="money_with_wings",
+                tags="fire" if is_hot else "money_with_wings",
+                priority="high" if is_hot else "default",
             )
             time.sleep(1)
         except Exception as exc:
