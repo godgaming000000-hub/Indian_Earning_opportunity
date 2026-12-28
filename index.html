@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>India Earning Alerts</title>
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #151e32;
+      --border: #26334d;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --green: #22c55e;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 84px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(11, 17, 32, 0.94);
+      backdrop-filter: blur(10px);
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    h1 { font-size: 19px; font-weight: 700; letter-spacing: -0.2px; }
+    .refresh-btn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 10px;
+      text-align: center;
+    }
+    .stat strong { display: block; font-size: 17px; }
+    .stat span { font-size: 11px; color: var(--muted); }
+    .search {
+      width: 100%;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      color: var(--text);
+      font-size: 14px;
+      margin-bottom: 10px;
+      outline: none;
+    }
+    .chips {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip {
+      flex: 0 0 auto;
+      background: var(--card);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    main { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      transition: opacity 0.2s;
+    }
+    .card.claimed { opacity: 0.58; }
+    .meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .badge {
+      background: rgba(59, 130, 246, 0.16);
+      color: #93c5fd;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 11px;
+    }
+    .badge.voucher { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+    .badge.survey { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+    .title {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.38;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+    .summary {
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      flex: 1;
+      min-width: 90px;
+      text-align: center;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.done { background: rgba(34, 197, 94, 0.18); border-color: var(--green); color: #86efac; }
+    .btn.reminded { background: rgba(245, 158, 11, 0.18); border-color: var(--amber); color: #fcd34d; }
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 40px 16px;
+      font-size: 14px;
+    }
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 50;
+    }
+    .modal-bg.open { display: flex; }
+    .sheet {
+      width: 100%;
+      max-width: 480px;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      border-radius: 20px 20px 0 0;
+      padding: 18px 16px 26px;
+    }
+    .sheet h2 { font-size: 16px; margin-bottom: 6px; }
+    .sheet p { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+    .sheet-btns { display: flex; flex-direction: column; gap: 9px; }
+    .sheet-btn {
+      width: 100%;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sheet-btn.cancel { background: transparent; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="top-row">
+      <h1>India Earning Alerts</h1>
+      <button class="refresh-btn" onclick="loadDeals()">Refresh</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><strong id="st-active">0</strong><span>Active</span></div>
+      <div class="stat"><strong id="st-rem">0</strong><span>Reminders</span></div>
+      <div class="stat"><strong id="st-claimed">0</strong><span>Claimed</span></div>
+    </div>
+    <input id="search" class="search" type="search" placeholder="Search vouchers, surveys, apps..." oninput="render()" />
+    <div class="chips" id="chips"></div>
+  </header>
+
+  <main id="list"><div class="empty">Loading latest opportunities...</div></main>
+
+  <div class="modal-bg" id="modal" onclick="if(event.target===this) closeModal()">
+    <div class="sheet">
+      <h2>Set Reminder</h2>
+      <p id="modal-deal-title"></p>
+      <div class="sheet-btns">
+        <button class="sheet-btn" onclick="setReminder(1)">In 1 hour (Google Calendar)</button>
+        <button class="sheet-btn" onclick="setReminder(4)">In 4 hours (Google Calendar)</button>
+        <button class="sheet-btn" onclick="setReminder('tomorrow')">Tomorrow 9:00 AM (Google Calendar)</button>
+        <button class="sheet-btn" onclick="setReminder('bookmark')">Just bookmark in Reminders tab</button>
+        <button class="sheet-btn cancel" onclick="closeModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const FILTERS = ["All", "Voucher", "Survey / Beta", "Cashback / App", "Reminders", "Claimed"];
+    let deals = [];
+    let currentFilter = "All";
+    let activeDeal = null;
+
+    const getStore = (k) => JSON.parse(localStorage.getItem(k) || "{}");
+    const setStore = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+    function escapeHtml(s) {
+      return (s || "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    function timeAgo(iso) {
+      if (!iso) return "";
+      const mins = Math.max(1, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h ago`;
+      return `${Math.floor(hrs / 24)}d ago`;
+    }
+
+    function badgeClass(cat) {
+      if (cat === "Voucher") return "badge voucher";
+      if (cat === "Survey / Beta") return "badge survey";
+      return "badge";
+    }
+
+    function renderChips() {
+      document.getElementById("chips").innerHTML = FILTERS.map((f) =>
+        `<button class="chip ${f === currentFilter ? "active" : ""}" onclick="pickFilter('${f}')">${f}</button>`
+      ).join("");
+    }
+
+    function pickFilter(f) {
+      currentFilter = f;
+      renderChips();
+      render();
+    }
+
+    function toggleClaimed(id) {
+      const claimed = getStore("claimed_deals");
+      if (claimed[id]) delete claimed[id];
+      else claimed[id] = true;
+      setStore("claimed_deals", claimed);
+      render();
+    }
+
+    function openReminder(id) {
+      activeDeal = deals.find((d) => d.id === id);
+      if (!activeDeal) return;
+      document.getElementById("modal-deal-title").textContent = activeDeal.title;
+      document.getElementById("modal").classList.add("open");
+    }
+
+    function closeModal() {
+      document.getElementById("modal").classList.remove("open");
+      activeDeal = null;
+    }
+
+    function fmtCalDate(d) {
+      return d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+    }
+
+    function setReminder(mode) {
+      if (!activeDeal) return;
+      const reminders = getStore("reminder_deals");
+      reminders[activeDeal.id] = Date.now();
+      setStore("reminder_deals", reminders);
+
+      if (mode !== "bookmark") {
+        const start = new Date();
+        if (mode === "tomorrow") {
+          start.setDate(start.getDate() + 1);
+          start.setHours(9, 0, 0, 0);
+        } else {
+          start.setHours(start.getHours() + mode);
+        }
+        const end = new Date(start.getTime() + 15 * 60000);
+        const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent("Deal: " + activeDeal.title)}&dates=${fmtCalDate(start)}/${fmtCalDate(end)}&details=${encodeURIComponent(activeDeal.link)}`;
+        window.open(url, "_blank");
+      }
+      closeModal();
+      render();
+    }
+
+    function render() {
+      const claimed = getStore("claimed_deals");
+      const reminders = getStore("reminder_deals");
+      const q = document.getElementById("search").value.trim().toLowerCase();
+
+      const activeCount = deals.filter((d) => !claimed[d.id]).length;
+      const remCount = deals.filter((d) => reminders[d.id] && !claimed[d.id]).length;
+      const claimedCount = deals.filter((d) => claimed[d.id]).length;
+
+      document.getElementById("st-active").textContent = activeCount;
+      document.getElementById("st-rem").textContent = remCount;
+      document.getElementById("st-claimed").textContent = claimedCount;
+
+      const filtered = deals.filter((d) => {
+        const isClaimed = !!claimed[d.id];
+        const isRem = !!reminders[d.id];
+        if (currentFilter === "Claimed" && !isClaimed) return false;
+        if (currentFilter === "Reminders" && !isRem) return false;
+        if (currentFilter === "All" && isClaimed) return false;
+        if (["Voucher", "Survey / Beta", "Cashback / App"].includes(currentFilter)) {
+          if (d.category !== currentFilter || isClaimed) return false;
+        }
+        if (q && !`${d.title} ${d.summary} ${d.source}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const list = document.getElementById("list");
+      if (!filtered.length) {
+        list.innerHTML = `<div class="empty">No deals here yet. Check back after the next 30-minute scan.</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map((d) => {
+        const isClaimed = !!claimed[d.id];
+        const isRem = !!reminders[d.id];
+        return `
+          <article class="card ${isClaimed ? "claimed" : ""}">
+            <div class="meta">
+              <span class="${badgeClass(d.category)}">${escapeHtml(d.category)}</span>
+              <span>${escapeHtml(d.source)} · ${timeAgo(d.found_at)}</span>
+            </div>
+            <div class="title">${escapeHtml(d.title)}</div>
+            ${d.summary ? `<div class="summary">${escapeHtml(d.summary)}</div>` : ""}
+            <div class="actions">
+              <a class="btn primary" href="${escapeHtml(d.link)}" target="_blank" rel="noopener">Open ↗</a>
+              <button class="btn ${isRem ? "reminded" : ""}" onclick="openReminder('${d.id}')">${isRem ? "Reminded" : "Remind"}</button>
+              <button class="btn ${isClaimed ? "done" : ""}" onclick="toggleClaimed('${d.id}')">${isClaimed ? "Claimed ✓" : "Claim"}</button>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    async function loadDeals() {
+      try {
+        const res = await fetch("deals.json?t=" + Date.now());
+        if (!res.ok) throw new Error("Feed not found");
+        deals = await res.json();
+      } catch (e) {
+        deals = [];
+      }
+      render();
+    }
+
+    renderChips();
+    loadDeals();
+  </script>
+</body>
+</html>
